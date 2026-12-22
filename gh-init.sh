@@ -14,3 +14,6 @@ git remote add origin $URL
 git push -u origin main
 
 echo "Pushed to $URL\n"
+
+git checkout -b dev
+git push origin dev
