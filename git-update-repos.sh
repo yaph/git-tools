@@ -1,30 +1,33 @@
 #!/bin/bash
 # Update (pull and push) all Git repositories found in the current directory and its subdirectories.
-set -euo pipefail
+set -uo pipefail
 
 gh_user=${1:-"yaph"}
 
-# Find all .git directories in the current directory and subdirectories
-git_dirs=$(find "$(pwd)" -name .git -type d)
+update_repo() {
+    local repo_dir="$1"
+    echo "Updating $repo_dir"
 
-# Iterate through each .git directory and update the corresponding repository
-for git_dir in $git_dirs; do
-    repo_dir=$(dirname "$git_dir")
-
-    # Check if the directory is a valid Git repository (not a submodule)
-    if [ -d "$repo_dir/.git" ]; then
-        echo "Updating Git repository in $repo_dir"
-        cd "$repo_dir" || continue
-        git pull
-
-        remote=$(git remote get-url origin)
-        if [[ "$remote" == "git@github.com"* ]] && [[ "$remote" != "git@github.com:$gh_user"* ]]; then
-            echo "Don't push to $remote. Continuing..."
-        else
-            echo "Run git push"
-            git push
-        fi
-    else
-        echo "Skipping $repo_dir - not a Git repository"
+    if ! git -C "$repo_dir" pull; then
+        echo "Pull failed in $repo_dir. Skipping..."
+        return
     fi
-done
+
+    local remote
+    remote=$(git -C "$repo_dir" remote get-url origin 2>/dev/null) || {
+        echo "No origin remote in $repo_dir. Skipping push..."
+        return
+    }
+
+    if [[ "$remote" == "git@github.com:"* ]] && [[ "$remote" != "git@github.com:$gh_user/"* ]]; then
+        echo "Won't push to $remote (not owned by $gh_user). Skipping..."
+    else
+        echo "Pushing $repo_dir"
+        git -C "$repo_dir" push || echo "Push failed in $repo_dir."
+    fi
+}
+
+# -prune prevents descending into .git internals; adjust -maxdepth to match your directory depth
+while IFS= read -r git_dir; do
+    update_repo "$(dirname "$git_dir")"
+done < <(find "$(pwd)" -name .git -type d -prune)
